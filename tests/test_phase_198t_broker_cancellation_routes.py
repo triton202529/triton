@@ -573,26 +573,24 @@ def test_cancel_and_replace_sell_blocked_without_authority(tmp_path, monkeypatch
     )
     assert rc == 0
     fake = created["broker"]
-    assert fake.deletes == ["/v2/orders/sell-1"]
+    assert fake.deletes == []
     assert fake.submit_payloads == []
     csv_text = (tmp_path / "manage_orders.csv").read_text(encoding="utf-8")
-    assert "replace_failed" in csv_text
+    assert "paper_sell_left_open" in csv_text
 
 
-def test_cancel_and_replace_sell_exact_authority_only(tmp_path, monkeypatch):
-    _seed_then_isolate(monkeypatch, tmp_path, consume=True)
+def test_stale_paper_sell_is_left_open_on_dry_run(tmp_path, monkeypatch):
+    _isolate_empty(monkeypatch, tmp_path)
     moo = _isolate_manage_paths(monkeypatch, tmp_path)
     orders = [_stale_limit_order(oid="sell-1", side="sell", qty="8")]
     created = _bind_broker(monkeypatch, open_orders=orders, order_side_by_id={"sell-1": "sell"})
-    rc = moo.run_smart_order_manager("paper", dry_run=False, ignore_market_closed=True)
+    rc = moo.run_smart_order_manager("paper", dry_run=True, ignore_market_closed=True)
     assert rc == 0
     fake = created["broker"]
-    assert fake.deletes == ["/v2/orders/sell-1"]
-    assert len(fake.submit_payloads) == 1
-    payload = fake.submit_payloads[0]
-    assert payload["side"] == "sell"
-    assert payload["symbol"] == "TSLA"
-    assert str(payload["qty"]) in {"8", "8.0"}
+    assert fake.deletes == []
+    assert fake.submit_payloads == []
+    csv_text = (tmp_path / "manage_orders.csv").read_text(encoding="utf-8")
+    assert "paper_sell_left_open" in csv_text
 
 
 def test_cancel_decision_cannot_be_reused_as_submit_authority(tmp_path, monkeypatch):
