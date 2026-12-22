@@ -1025,6 +1025,25 @@ def run_smart_order_manager(
         tif = str(o.get("time_in_force") or "day").lower()
         npx = float(new_px or 0.0)
 
+        # Paper sells need an in-process dispatch permit to submit a replacement.
+        # This manager never holds that permit, so cancel-then-replace would drop
+        # a working protective exit and leave the long unprotected.
+        if str(mode).lower() == "paper" and _is_sell_side(side):
+            skipped += 1
+            reasons["paper_sell_left_open"] += 1
+            _log_order_skip(sym, "paper_sell_left_open")
+            csv_rows.append(
+                _row_csv(
+                    sym,
+                    "skip",
+                    old_price=lp0,
+                    new_price="",
+                    age_seconds=round(age_sec, 3),
+                    reason="paper_sell_left_open",
+                )
+            )
+            continue
+
         if a == "reprice":
             _log_order_reprice(sym, lp0, npx, age_sec, dry_run=dry_run)
         elif a == "replace_very_stale":
