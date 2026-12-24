@@ -123,7 +123,7 @@ def _ensure_symbol_and_ticker(df: pd.DataFrame) -> pd.DataFrame:
 def _ensure_positions_contract(df: pd.DataFrame) -> pd.DataFrame:
     """
     Ensure positions_snapshot.csv has:
-      snapshot_ts, date, ticker, symbol, market_value, value
+      snapshot_ts, date, ticker, symbol, qty, market_value, value
 
     - date is derived from snapshot_ts
     - value is alias of market_value
@@ -132,6 +132,11 @@ def _ensure_positions_contract(df: pd.DataFrame) -> pd.DataFrame:
         df.insert(0, "snapshot_ts", pd.Series(dtype="object"))
 
     df = _ensure_symbol_and_ticker(df)
+
+    # A flat book writes a header-only snapshot. Keep qty so downstream
+    # readers can treat that file as an empty holding set, not a corrupt one.
+    if "qty" not in df.columns:
+        df["qty"] = pd.Series(dtype="float")
 
     if not df.empty:
         df["ticker"] = df["ticker"].astype(str).str.strip().str.upper()
@@ -165,7 +170,7 @@ def _ensure_positions_contract(df: pd.DataFrame) -> pd.DataFrame:
         df["value"] = pd.Series(dtype="float")
     df["value"] = pd.to_numeric(df["market_value"], errors="coerce")
 
-    preferred = ["snapshot_ts", "date", "ticker", "symbol", "market_value", "value"]
+    preferred = ["snapshot_ts", "date", "ticker", "symbol", "qty", "market_value", "value"]
     rest = [c for c in df.columns if c not in preferred]
     return df[preferred + rest].copy()
 

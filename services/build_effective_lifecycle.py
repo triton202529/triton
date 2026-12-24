@@ -413,17 +413,20 @@ def read_positions_snapshot_evidence(path: Path) -> dict:
         frame = pd.read_csv(path)
     except Exception as exc:
         raise ValueError("positions_snapshot_malformed") from exc
-    if (
-        frame is None
-        or frame.empty
-        or "snapshot_ts" not in frame.columns
-        or "qty" not in frame.columns
-    ):
+    if frame is None or "snapshot_ts" not in frame.columns or "qty" not in frame.columns:
         raise ValueError("positions_snapshot_malformed")
     try:
         _snapshot_symbol_column(frame)
     except ValueError as exc:
         raise ValueError("positions_snapshot_malformed") from exc
+    # Header-only snapshots are the successful capture of a flat book.
+    # Missing files still fail above; a corrupt or partial file still fails here.
+    if frame.empty:
+        return {
+            "sha256": file_sha256(path),
+            "snapshot_ts": "empty",
+            "rows": 0,
+        }
     stamps = {
         str(value).strip()
         for value in frame["snapshot_ts"].tolist()
@@ -453,6 +456,8 @@ def _require_snapshot_evidence(path: Path, evidence: Mapping[str, Any]) -> dict:
 
 def _snapshot_held_symbols(path: Path) -> Set[str]:
     frame = pd.read_csv(path)
+    if frame is None or frame.empty:
+        return set()
     symbol_col = _snapshot_symbol_column(frame)
     raw_held: list[str] = []
     for _, row in frame.iterrows():
