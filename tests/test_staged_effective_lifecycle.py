@@ -18,6 +18,7 @@ from services.coherent_signal_bundle import (
     PUBLISHED_ARTIFACTS,
     bind_staged_diagnostic,
     commit_signal_bundle,
+    guard_staged_held_positions,
     run_staged_allocation,
     stage_effective_from_candidate,
     write_staged_readiness,
@@ -395,3 +396,32 @@ def test_effective_failure_preserves_seven_production_artifacts(
     assert receipt["published_signal_artifacts"] is False
     assert receipt["reason"] == "effective_lifecycle_rejected"
     assert receipt["detail"] == "positions_snapshot_changed"
+
+
+def test_stage_ignores_stale_broker_flat_reconciliation_for_held_add(tmp_path: Path) -> None:
+    names = ["NVDA"]
+    staging = tmp_path / "stage"
+    production = tmp_path / "production"
+    _lifecycle(staging / "signal_lifecycle.csv", names, nvda_action="ADD")
+    _snapshot(production / "positions_snapshot.csv", names)
+    _recon(
+        production / "lifecycle_reconciliation.csv",
+        [{"ticker": "NVDA", "mismatch_reason": "lifecycle_long_broker_flat"}],
+    )
+    _orders(production / "open_orders_snapshot.csv")
+    rc = stage_effective_from_candidate(
+        production,
+        staging,
+        {"bundle_id": BUNDLE_ID, "session_as_of_date": SESSION, "expected_symbols": names},
+    )
+    assert rc == 0
+    nvda = _row(pd.read_csv(staging / "signal_lifecycle_effective.csv"), "NVDA")
+    assert nvda["effective_position_state"] == "LONG"
+    assert nvda["effective_stance"] == "ADD"
+    guard_staged_held_positions(production, staging)
+    nvda = _row(pd.read_csv(staging / "signal_lifecycle_effective.csv"), "NVDA")
+    assert nvda["effective_stance"] == "ADD"
+    staged_recon = pd.read_csv(staging / "lifecycle_reconciliation.csv")
+    nvda_recon = staged_recon[staged_recon["ticker"].astype(str) == "NVDA"].iloc[0]
+    reason = nvda_recon["mismatch_reason"]
+    assert pd.isna(reason) or str(reason).strip() == ""

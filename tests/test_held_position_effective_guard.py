@@ -222,6 +222,25 @@ def test_valid_exit_remains_long_exit_pending_terminal_sell(tmp_path: Path) -> N
     assert nvda["effective_stance"] == "EXIT"
 
 
+def test_held_add_is_restored_when_effective_stance_was_healed_to_wait(tmp_path: Path) -> None:
+    rows = _raw_rows()
+    for row in rows:
+        if row["ticker"] == "NVDA":
+            row["stance"] = "ADD"
+            row["lifecycle_action"] = "ADD"
+            row["position_state"] = "LONG"
+            row["delta_pct"] = 0.02
+    production, staging = _stage(tmp_path, rows)
+    effective_path = staging / "signal_lifecycle_effective.csv"
+    frame = pd.read_csv(effective_path)
+    frame.loc[frame["ticker"].astype(str) == "NVDA", "effective_stance"] = "WAIT"
+    frame.to_csv(effective_path, index=False)
+    guard_staged_held_positions(production, staging)
+    nvda = _row(pd.read_csv(effective_path), "NVDA")
+    assert nvda["effective_position_state"] == "LONG"
+    assert nvda["effective_stance"] == "ADD"
+
+
 def test_missing_or_flat_effective_lifecycle_fails_closed(tmp_path: Path, monkeypatch) -> None:
     import services.coherent_signal_bundle as bundle
 

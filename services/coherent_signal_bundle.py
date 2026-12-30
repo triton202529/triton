@@ -181,7 +181,7 @@ def apply_snapshot_held_effective_state(
         index = indexes[0]
         action = actions.get(identity_key(symbol), "")
         out.at[index, "effective_position_state"] = "LONG"
-        if action in _RISK_REDUCING_ACTIONS:
+        if action in _RISK_REDUCING_ACTIONS or action == "ADD":
             out.at[index, "effective_stance"] = action
         elif action in {"", "WAIT", "FLAT", "HOLD"}:
             out.at[index, "effective_stance"] = "HOLD"
@@ -523,6 +523,25 @@ def _staged_ohlc_block(staging: Path) -> list:
     return tradable_invalid_ohlc_skips(diag)
 
 
+def write_candidate_reconciliation(
+    lifecycle_path: Path, positions_snapshot: Path, output_path: Path
+) -> Path:
+    """Reconcile the candidate lifecycle against the snapshot bound to this stage."""
+    from services.reconcile_lifecycle_vs_positions import (
+        load_lifecycle as load_reconciliation_lifecycle,
+        load_positions,
+        reconcile_simple,
+    )
+
+    lifecycle = load_reconciliation_lifecycle(Path(lifecycle_path))
+    positions = load_positions(Path(positions_snapshot))
+    reconciliation = reconcile_simple(lifecycle, positions)
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    reconciliation.to_csv(output_path, index=False)
+    return output_path
+
+
 def stage_effective_from_candidate(
     production: Path, staging: Path, provenance: Mapping[str, object]
 ) -> int:
@@ -538,9 +557,14 @@ def stage_effective_from_candidate(
     expected = list(provenance.get("expected_symbols") or [])
     try:
         evidence = read_positions_snapshot_evidence(snapshot)
+        reconciliation_path = write_candidate_reconciliation(
+            lifecycle_path,
+            snapshot,
+            staging / "lifecycle_reconciliation.csv",
+        )
         build_staged_effective_lifecycle(
             lifecycle_path=lifecycle_path,
-            reconciliation_path=production / "lifecycle_reconciliation.csv",
+            reconciliation_path=reconciliation_path,
             open_orders_path=production / "open_orders_snapshot.csv",
             output_path=staging / "signal_lifecycle_effective.csv",
             positions_snapshot=snapshot,
